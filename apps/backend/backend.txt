@@ -1,0 +1,141 @@
+KlasörNe işe yarıyor
+api/routes/Endpoint'ler burada olacak — applications, auth gibi
+core/Ayarlar, config, genel şeyler
+db/Veritabanı bağlantısı
+models/Veritabanı tabloları Python'da burada tanımlanır
+Config / Ayar Dosyası
+
+Bir projede bazı bilgiler sabit kalır ama ortama göre değişir — veritabanı adresi, secret key, debug modu gibi. Bunları koda gömmek yerine ayrı bir dosyada tutarız. Hem güvenli olur hem de değiştirmesi kolay.
+
+fastapi çalıştırmadan önce venv kontrolü yapmalısın aktif değilse apidan cevap gelmez 
+source venv/bin/activate venv açar
+
+yield sorusunun cevabı:
+pythondef get_db():
+    db = SessionLocal()
+    try:
+        yield db      # ← burda dur, isteği işle
+    finally:
+        db.close()    # ← istek bitti, bağlantıyı kapat
+
+yield şunu sağlıyor: istek geldiğinde bağlantı açılır, istek bittiğinde otomatik kapanır. return kullansaydık bağlantı hiç kapanmazdı — zamanla binlerce açık bağlantı birikir, sistem çökerdi.
+
+Kavram: Migration nedir?
+
+Sen Python'da model yazdın ama veritabanı henüz bu tablodan haberdar değil. Migration, "Python'daki değişikliği veritabanına uygula" demek. Alembic bunu yapıyor.
+Kısmi Güncelleme (PATCH / PUT) Mantığı
+Kullanıcı sadece tek bir alanı (örn: {"status": "interview"}) gönderdiğinde, gönderilmeyen diğer alanların (company, position) bozulmaması ve veritabanında olduğu gibi kalması için bu yöntem kullanılır.
+
+🔥 Altın Kod Bloğu
+Python
+# 1. Kullanıcının SADECE formda doldurup gönderdiği alanları sözlük (dict) yapar.
+# exclude_unset=True sayesinde gönderilmeyen alanlar (None olsa bile) tamamen elenir.
+update_data = data.model_dump(exclude_unset=True)
+
+# 2. Sadece gelen alanları döngüye sokar.
+for key, value in update_data.items():
+    # setattr dinamik eşitleme yapar: application.status = "interview" gibi.
+    # Döngüye girmeyen company ve position alanlarına ise asla DOKUNULMAZ.
+    setattr(application, key, value)
+🚀 FastAPI Örnek Endpoint Kullanımı
+Python
+@app.put("/applications/{app_id}")
+async def update_application(app_id: int, data: ApplicationUpdateSchema, db: Session = Depends(get_db)):
+    # 1. Veritabanından mevcut veriyi çek
+    application = db.query(Application).filter(Application.id == app_id).first()
+    if not application:
+        raise HTTPException(status_code=404, detail="Başvuru bulunamadı")
+        
+    # 2. Sihirli kısmı uygula (Sadece gelenleri güncelle, gelmeyene dokunma)
+    update_data = data.model_dump(exclude_unset=True)
+    for key, value in update_data.items():
+        setattr(application, key, value)
+        
+    # 3. Veritabanına kaydet ve kapat
+    db.commit()
+    db.refresh(application)
+    return application
+Not: Bu mantık teknik olarak bir PATCH işlemidir (kısmi güncelleme). Eğer endpoint'i PUT olarak tasarlıyorsan da eksik veri geldiğinde patlamamak için en güvenli ve pratik yol budur.
+
+Response model
+En basit tanımıyla response_model, FastAPI'ye "Kullanıcıya bu endpoint'ten cevap dönerken, veriyi tam olarak ApplicationResponse şemasına (kalıbına) uydurarak gönder" talimatıdır.
+
+Not defterine doğrudan ekleyebileceğin, mizahtan ve benzetmelerden uzak, tamamen **teknik, kurumsal ve mimari** özet kanka. Tam kopyalayıp saklamalık:
+
+---
+
+# 🚀 Modern Backend Mimarisi ve Bileşenleri (FastAPI & SQLAlchemy)
+
+Bu döküman; modern bir Python backend uygulamasının veri akışını, güvenlik katmanlarını ve veritabanı yönetim mimarisini özetler.
+
+---
+
+### 1. FastAPI Route Yapısı (Uygulama Giriş Katmanı)
+
+* **Görevi:** Dış dünyadan (Client/Frontend) gelen HTTP isteklerini (GET, POST, PUT, DELETE) karşılayan API endpoint'leridir.
+* **Teknik Fonksiyonu:** İsteklerin hangi URL adresine (`/applications/{id}`) ve hangi HTTP metoduyla geleceğini tanımlar. Gelen isteği yakalayıp içindeki parametreleri ayıklar ve ilgili fonksiyonu tetikler.
+
+### 2. Pydantic Schema (Veri Doğrulama ve Filtreleme)
+
+* **Görevi:** Giriş ve çıkış verilerinin tip güvenliğini (Type Validation) sağlar.
+* **Teknik Fonksiyonu:**
+* **İstek Esnasında (Request Model):** Gelen JSON verisinin beklenen tiplerde (`int`, `str`, `datetime`) olup olmadığını kontrol eder. Hatalı veri varsa `422 Unprocessable Entity` döner. `exclude_unset=True` gibi parametrelerle sadece gönderilen alanların ayıklanmasını sağlar.
+* **Cevap Esnasında (Response Model):** Veritabanından dönen nesneyi filtreler. Sadece şemada belirtilen alanların dışarıya sızmasına izin verir, hassas/gizli verileri maskeler.
+
+
+
+### 3. Dependency Injection / `Depends()` (Bağımlılık Enjeksiyonu)
+
+* **Görevi:** Bir fonksiyonun çalışması için dışarıdan ihtiyaç duyduğu kaynakları (en yaygın olarak veritabanı oturumunu) otomatik olarak yönetmektir.
+* **Teknik Fonksiyonu:** `Depends(get_db)` ifadesi, endpoint her çağrıldığında arkada yeni bir veritabanı oturumu (`Session`) başlatır ve bunu fonksiyona parametre olarak geçer. Fonksiyonun işi bittiğinde (başarılı veya hatalı fark etmeksizin) o oturumu otomatik olarak kapatarak hafıza sızıntılarını (memory leak) engeller.
+
+### 4. SQLAlchemy ORM (Object-Relational Mapping)
+
+* **Görevi:** Python nesneleri ile ilişkisel veritabanı tabloları arasında köprü kurarak SQL yazma ihtiyacını ortadan kaldırır.
+* **Teknik Fonksiyonu:** Veritabanındaki tabloları Python sınıflarına (`Class`), satırları ise nesnelere (`Object`) dönüştürür. Sen Python dilinde `db.query()`, `db.add()` veya `setattr()` yazdığında, ORM arka planda bunu otomatik olarak optimize edilmiş SQL sorgularına (`SELECT`, `INSERT`, `UPDATE`) çevirir.
+
+### 5. PostgreSQL (İlişkisel Veritabanı Yönetim Sistemi)
+
+* **Görevi:** Uygulamanın ürettiği veya tükettiği tüm verilerin disk üzerinde kalıcı, güvenli ve ilişkisel bir şekilde saklanmasını sağlar.
+* **Teknik Fonksiyonu:** ACID (Atomicity, Consistency, Isolation, Durability) standartlarına uygun olarak veri tutarlılığını korur. ORM'den gelen SQL komutlarını işler, verileri tablolarda saklar ve indeksleme mantığıyla hızlı arama/getirme işlemlerini yürütür.
+
+### 6. CRUD Operasyonları (Temel Veri Döngüsü)
+
+* **Görevi:** Bir veritabanı üzerinde gerçekleştirilebilecek en temel 4 işlemi ifade eder: **C**reate (Oluşturma), **R**ead (Okuma), **U**pdate (Güncelleme), **D**elete (Silme).
+* **Teknik Karşılıkları (SQLAlchemy):**
+* **Create:** `db.add(new_object)` -> `db.commit()`
+* **Read:** `db.query(Model).filter(...).first()` veya `.all()`
+* **Update:** `setattr(object, key, value)` -> `db.commit()`
+* **Delete:** `db.delete(object)` -> `db.commit()`
+
+
+
+---
+
+### 🔄 Mimari Veri Akış Şeması (Data Flow)
+
+```text
+[Client Request] 
+       │
+       ▼
+1. FastAPI Route (İsteği yakalar ve yönlendirir)
+       │
+       ▼
+2. Pydantic Request Schema (Gelen JSON verisini doğrular)
+       │
+       ▼
+3. Dependency Injection ( get_db ile veritabanı oturumu açar ve enjekte eder )
+       │
+       ▼
+4. CRUD & SQLAlchemy ORM ( İş mantığı çalışır, Python kodları SQL'e dönüştürülür )
+       │
+       ▼
+5. PostgreSQL ( SQL sorgusu veritabanında çalıştırılır ve veriler kalıcılaşır )
+       │
+       ▼
+6. Pydantic Response Model ( Veritabanından gelen veri filtrelenir ve temizlenir )
+       │
+       ▼
+[Client Response (JSON)]
+
+```
