@@ -1,0 +1,37 @@
+HS256 = aynı gizli anahtar
+RS256 = private key / public key
+ES256 = eliptik eğri tabanlı imza
+
+
+Session/Cookie:
+Kullanıcı giriş yaptı
+→ Sunucu "session_id: abc123" oluşturdu, veritabanına kaydetti
+→ Her istekte sunucu veritabanına gidip kontrol etti
+→ 1 milyon kullanıcı = 1 milyon veritabanı sorgusu
+JWT:
+Kullanıcı giriş yaptı
+→ Sunucu token üretti, imzaladı, clienta gönderdi
+→ Her istekte sunucu sadece imzayı kontrol etti (veritabanına gitmedi)
+→ 1 milyon kullanıcı = 1 milyon imza kontrolü (çok hızlı)
+
+🔐 JWT (JSON Web Tokens) Mimari NotlarıJWT (RFC 7519), istemci (client) ve sunucu (server) arasında verilerin güvenli, doğrulanabilir ve kompakt bir şekilde JSON formatında taşınmasını sağlayan bir endüstri standardıdır.🔄 Akış Senaryosu (Authentication Flow)İstek: İstemci, kullanıcı adı ve şifre ile POST /login isteği atar.Üretim: Sunucu bilgileri doğrular. Doğruysa, sunucudaki Gizli Anahtar (Secret Key) ile bir JWT üretir ve istemciye döner.Depolama: İstemci bu token'ı tarayıcıda (localStorage) veya mobil hafızada saklar.Yetkilendirme: İstemci, sonraki tüm isteklere bu token'ı HTTP Header kısmında Authorization: Bearer <token> olarak ekler.Doğrulama: Sunucu veritabanına gitmeden, kendi Secret Key'i ile token'ın imzasını doğrular. Geçerliyse işlemi onaylar.🧩 JWT’nin 3 Parçalı YapısıBir JWT token'ı, aralarında nokta . karakteri bulunan 3 ana bölümden oluşur: Header.Payload.Signature1. Header (Başlık)İçerik: Token'ın tipi (JWT) ve kullanılan şifreleme algoritması (örn: HS256, RS256) yer alır.Format: JSON formatındadır ve dışarıdan okunabilir şekilde Base64Url ile kodlanır.2. Payload (Veri Taşınan Kısım)İçerik: Kullanıcıya ve token'a ait bilgileri (Claim) barındırır.Registered Claims (Kayıtlı): Standart alanlardır. En kritik olanı exp (Expiration Time - Son kullanma tarihi) alanıdır.Private Claims (Özel): Bizim eklediğimiz verilerdir (örn: user_id, role).⚠️ Kritik Güvenlik Uyarısı: Bu kısım şifrelenmemiştir, sadece Base64Url ile kodlanmıştır. Herkes içeriğini çözüp okuyabilir. Bu yüzden Payload içine asla şifre, kredi kartı gibi hassas veriler yazılmamalıdır!3. Signature (İmza Katmanı)İçerik: Token'ın yolda değiştirilip değiştirilmediğini (veri bütünlüğünü) garanti eden güvenlik katmanıdır.Üretim Mantığı: Base64(Header) + "." + Base64(Payload) verileri, sunucunun sakladığı Secret Key ile birleştirilerek şifreleme algoritmasından (örn: HMAC-SHA256) geçirilir.🔓 Verify (Doğrulama) MantığıSunucuya bir istek geldiğinde, sunucu gelen token'ın 1. parçasını (Header) ve 2. parçasını (Payload) alır, kendi elindeki gizli Secret Key ile yeniden imzalar.Elde ettiği yeni imza sonucu ile token'ın içindeki 3. parçayı (Signature) karşılaştırır.İmzalar birebir uyuşuyorsa veri yolda manipüle edilmemiştir ve token geçerlidir.⚡ Avantajlar & DezavantajlarAvantajlarıDezavantajları / RiskleriStateless (Durumsuz): Sunucu hafızasında (Session) yer kaplamaz. Token kendi kendini doğrular.İptal Edilememe Sorunu: Token çalınırsa, süresi (exp) bitene kadar sunucu tarafından tek başına iptal edilemez (Blacklist mekanizması gerekir).Hızlıdır: Doğrulama işlemi için her seferinde veritabanına SQL sorgusu atmaya gerek kalmaz, CPU üzerinde çözülür.Boyut: İçine çok fazla veri eklenirse HTTP isteklerini yavaşlatacak kadar büyüyebilir.Cross-Domain & Mobil Uyumlu: Cookie bağımlılığı olmadığı için hem mobil uygulamalarda hem de farklı mikroservislerde sorunsuz çalışır.Secret Key Bağımlılığı: Sunucudaki Secret Key sızarsa, tüm sistem hacklenir ve herkes sahte token üretebilir.📝 Not Defteri İçin Akış ŞemasıPlaintext[ Client ] ─────────── (Şifre ile Login İsteği) ──────────> [ Server ]
+[ Client ] <─────────── (Üretilen JWT Token) ────────────── [ Server (Secret ile imzaladı) ]
+                                                              
+[ Client ] ─── (İstek + Header: Bearer <token>) ──────────> [ Server ]
+                                                            [ Server (Secret ile Verify etti) ]
+[ Client ] <────────── (Talep Edilen Veri / JSON) ───────── [ Server ]
+
+
+
+core/security.py içerisindeki SECRET_KEY NEDİR
+SECRET_KEY token'ı imzalamak için kullanılır. Tıpkı mühür gibi — sen mektubu bu mühürle imzalarsın, karşı taraf mührün sahte olmadığını kontrol eder.
+
+Şöyle düşün:
+Token oluşturulurken:
+{"user_id": 1} + SECRET_KEY → imzalanmış token
+
+Token doğrulanırken:
+imzalanmış token + SECRET_KEY → geçerli mi? ✓
+Eğer biri token'ı değiştirmeye çalışırsa:
+{"user_id": 999} → imza tutmuyor → REDDEDILDI
+SECRET_KEY sadece sunucu biliyor, kimseyle paylaşılmıyor. Bu yüzden .env dosyasına taşıyacağız ileride.

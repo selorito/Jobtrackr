@@ -1,0 +1,23 @@
+main.jsxReact uygulamasının başlangıç noktasıApp.jsxAna componentApp.cssApp'in stilleriindex.cssGlobal stillerassets/Resimler, ikonlar
+
+CORS (Cross-Origin Resource Sharing) şunu anlama geliyor:
+
+Tarayıcı, güvenlik nedeniyle farklı origin'lerden gelen istekleri varsayılan olarak engeller.
+
+Origin = protokol + domain + port:
+http://localhost:5173  → frontend
+http://localhost:8000  → backend
+Bunlar farklı port'ta olduğu için tarayıcı "dur, bu güvenli mi?" diye sorar. Backend "evet, bu adrese izin veriyorum" demezse istek engellenir.
+Biz şunu dedik:
+pythonallow_origins=["http://localhost:5173"]
+Yani "5173 portundaki uygulamadan gelen isteklere izin ver."
+Production'da bunu kendi domain'inle değiştirirsin:
+pythonallow_origins=["https://jobtrackr.com"]
+
+useEffect genel olarak şunlar için kullanılır:
+
+Sayfa yüklenince API'den veri çek
+Token kontrolü yap
+Zamanlayıcı başlat
+
+[] parametresi ise "sadece bir kere çalış, sürekli çalışma" demek.
